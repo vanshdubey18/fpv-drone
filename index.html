@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <title>FPV Drone Simulator</title>
+  <link rel="stylesheet" href="./styles.css" />
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "https://unpkg.com/three@0.160.0/build/three.module.js"
+    }
+  }
+  </script>
+</head>
+<body>
+  <canvas id="view"></canvas>
+
+  <!-- HUD -->
+  <div id="hud">
+    <div class="hud-block">
+      <div id="hud-speed">0 km/h</div>
+      <div id="hud-alt">0.0 m</div>
+    </div>
+    <div class="hud-right">
+      <div id="hud-view">FPV</div>
+      <div id="hud-throttle">
+        <div id="hud-throttle-fill"></div>
+      </div>
+      <div id="hud-throttle-txt">0%</div>
+    </div>
+  </div>
+
+  <!-- Top buttons -->
+  <div id="top-buttons">
+    <button id="btn-view" class="btn">VIEW</button>
+    <button id="btn-reset" class="btn">RESET</button>
+  </div>
+
+  <!-- Virtual sticks (Mode 2) -->
+  <div id="stick-left" class="stick"><div class="knob"></div><span class="stick-label">THR / YAW</span></div>
+  <div id="stick-right" class="stick"><div class="knob"></div><span class="stick-label">PITCH / ROLL</span></div>
+
+  <!-- Crash flash -->
+  <div id="crash-flash"></div>
+
+  <!-- Start overlay -->
+  <div id="overlay">
+    <div class="card">
+      <h1>FPV DRONE SIM</h1>
+      <p class="sub">Acro mode &middot; real freestyle physics</p>
+      <div class="how">
+        <div><b>Left stick</b> — throttle (up/down, holds) &amp; yaw (left/right)</div>
+        <div><b>Right stick</b> — pitch (up/down) &amp; roll (left/right)</div>
+        <div><b>VIEW</b> — toggle goggle (FPV) / line-of-sight (chase)</div>
+        <div><b>RESET</b> — respawn at start</div>
+        <div class="kb">Keyboard: W/S throttle &middot; A/D yaw &middot; Arrows pitch/roll &middot; V view &middot; R reset. Gamepad / RC radio supported (Mode 2).</div>
+      </div>
+      <p class="tip">Acro tip: the quad does <b>not</b> self-level. Tilt with the right stick, then add throttle to move. Small inputs!</p>
+      <button id="btn-start" class="btn-start">TAKE OFF</button>
+    </div>
+  </div>
+
+  <script type="module" src="./src/main.js"></script>
+</body>
+</html>
