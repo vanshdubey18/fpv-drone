@@ -74,10 +74,12 @@ export class QuadPhysics {
     }
 
     // --- 1. Commanded body rates from sticks ---
+    // FPV/RC convention: push right stick forward (pitch +) => nose DOWN => fly
+    // forward; push right => roll right. Hence the sign flips below.
     const desired = new THREE.Vector3(
-      this._actualRate(input.pitch, this.rates.pitch), // pitch about body X
-      this._actualRate(input.yaw,   this.rates.yaw),   // yaw   about body Y
-      this._actualRate(-input.roll, this.rates.roll)   // roll  about body Z (right roll = right stick)
+      this._actualRate(-input.pitch, this.rates.pitch), // pitch about body X (nose down on +stick)
+      this._actualRate(input.yaw,    this.rates.yaw),   // yaw   about body Y
+      this._actualRate(-input.roll,  this.rates.roll)   // roll  about body Z (right roll on +stick)
     );
 
     // First-order tracking toward the commanded rate (simulates tight PID).

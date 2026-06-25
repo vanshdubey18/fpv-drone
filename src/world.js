@@ -1,217 +1,274 @@
 import * as THREE from 'three';
 
 /**
- * The flying map: an open freestyle/race "bando" field with real-FPV-style
- * obstacles — race gates you fly THROUGH, flags, shipping containers, a
- * building you can dive around, trees, and air gates for line practice.
+ * The flying map. Built for looks as well as flight:
+ *  - PBR (MeshStandardMaterial) everything, lit by sun + sky environment map.
+ *  - Procedurally textured ground (canvas noise) instead of a flat green plane.
+ *  - Glowing emissive NEON race gates that bloom in post.
+ *  - Instanced grass tufts, distant mountains, containers, building, trees.
  *
- * `colliders` is an array of {min, max} world-space AABBs the physics uses.
+ * `colliders` is an array of {min,max} AABBs the physics queries.
  */
 export class World {
-  constructor(scene) {
+  constructor(scene, sunDir) {
     this.scene = scene;
     this.colliders = [];
-    this.gates = []; // {position, radius} for future scoring/checkpoints
-    this.spawn = { position: new THREE.Vector3(0, 1.2, 18), heading: Math.PI };
+    this.gates = [];
+    this.animated = []; // {mesh, fn}
+    this.spawn = { position: new THREE.Vector3(0, 1.4, 22), heading: 0 };
 
-    this._buildSky();
+    this._buildLights(sunDir);
     this._buildGround();
-    this._buildLights();
+    this._buildGrass();
+    this._buildMountains();
     this._buildCourse();
   }
 
   _addCollider(center, size) {
     const half = size.clone().multiplyScalar(0.5);
-    this.colliders.push({
-      min: center.clone().sub(half),
-      max: center.clone().add(half),
-    });
+    this.colliders.push({ min: center.clone().sub(half), max: center.clone().add(half) });
   }
 
-  _buildSky() {
-    // Gradient sky via large inverted sphere.
-    const geo = new THREE.SphereGeometry(900, 32, 16);
-    const mat = new THREE.ShaderMaterial({
-      side: THREE.BackSide,
-      uniforms: {
-        top: { value: new THREE.Color(0x4a90d9) },
-        bottom: { value: new THREE.Color(0xcfe7ff) },
-      },
-      vertexShader: `
-        varying vec3 vPos;
-        void main(){ vPos = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }
-      `,
-      fragmentShader: `
-        varying vec3 vPos;
-        uniform vec3 top; uniform vec3 bottom;
-        void main(){
-          float h = clamp((normalize(vPos).y * 0.5 + 0.5), 0.0, 1.0);
-          gl_FragColor = vec4(mix(bottom, top, pow(h, 0.6)), 1.0);
-        }
-      `,
-    });
-    this.scene.add(new THREE.Mesh(geo, mat));
-    this.scene.fog = new THREE.Fog(0xbcd9f2, 120, 700);
+  _buildLights(sunDir) {
+    const sun = new THREE.DirectionalLight(0xfff3e0, 3.2);
+    sun.position.copy(sunDir).multiplyScalar(150);
+    sun.castShadow = true;
+    sun.shadow.mapSize.set(2048, 2048);
+    const s = 90;
+    sun.shadow.camera.left = -s; sun.shadow.camera.right = s;
+    sun.shadow.camera.top = s; sun.shadow.camera.bottom = -s;
+    sun.shadow.camera.near = 1; sun.shadow.camera.far = 500;
+    sun.shadow.bias = -0.0003;
+    this.scene.add(sun);
+    this.scene.add(new THREE.HemisphereLight(0xaecbff, 0x5a6b3a, 0.45));
+  }
+
+  // ---- Procedural textures (canvas, no external files) -------------------
+
+  _groundTexture() {
+    const size = 512;
+    const c = document.createElement('canvas');
+    c.width = c.height = size;
+    const ctx = c.getContext('2d');
+    ctx.fillStyle = '#3f5a28';
+    ctx.fillRect(0, 0, size, size);
+    // mottled grass noise
+    for (let i = 0; i < 26000; i++) {
+      const x = Math.random() * size, y = Math.random() * size;
+      const g = 60 + Math.random() * 90;
+      const r = 30 + Math.random() * 40;
+      ctx.fillStyle = `rgba(${r | 0},${g | 0},${(r * 0.6) | 0},${0.18 + Math.random() * 0.22})`;
+      ctx.fillRect(x, y, 1 + Math.random() * 2, 1 + Math.random() * 2);
+    }
+    // dirt patches
+    for (let i = 0; i < 40; i++) {
+      const x = Math.random() * size, y = Math.random() * size;
+      const rad = 8 + Math.random() * 26;
+      const grd = ctx.createRadialGradient(x, y, 0, x, y, rad);
+      grd.addColorStop(0, 'rgba(90,70,45,0.5)');
+      grd.addColorStop(1, 'rgba(90,70,45,0)');
+      ctx.fillStyle = grd;
+      ctx.beginPath(); ctx.arc(x, y, rad, 0, Math.PI * 2); ctx.fill();
+    }
+    const tex = new THREE.CanvasTexture(c);
+    tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+    tex.repeat.set(60, 60);
+    tex.anisotropy = 8;
+    tex.colorSpace = THREE.SRGBColorSpace;
+    return tex;
   }
 
   _buildGround() {
-    const size = 800;
-    const geo = new THREE.PlaneGeometry(size, size, 1, 1);
+    const geo = new THREE.PlaneGeometry(1600, 1600, 1, 1);
     geo.rotateX(-Math.PI / 2);
-    const mat = new THREE.MeshLambertMaterial({ color: 0x4f7a3a });
+    const mat = new THREE.MeshStandardMaterial({
+      map: this._groundTexture(), roughness: 1, metalness: 0,
+    });
     const ground = new THREE.Mesh(geo, mat);
     ground.receiveShadow = true;
     this.scene.add(ground);
-
-    // Subtle grid so motion/altitude is readable (helps depth perception).
-    const grid = new THREE.GridHelper(size, 160, 0x3c5e2c, 0x3c5e2c);
-    grid.position.y = 0.02;
-    grid.material.opacity = 0.35;
-    grid.material.transparent = true;
-    this.scene.add(grid);
   }
 
-  _buildLights() {
-    const sun = new THREE.DirectionalLight(0xffffff, 2.1);
-    sun.position.set(60, 120, 40);
-    sun.castShadow = true;
-    sun.shadow.mapSize.set(2048, 2048);
-    const s = 80;
-    sun.shadow.camera.left = -s; sun.shadow.camera.right = s;
-    sun.shadow.camera.top = s; sun.shadow.camera.bottom = -s;
-    sun.shadow.camera.near = 1; sun.shadow.camera.far = 400;
-    sun.shadow.bias = -0.0004;
-    this.scene.add(sun);
-    this.scene.add(new THREE.HemisphereLight(0xbcd9f2, 0x4f7a3a, 0.9));
+  _buildGrass() {
+    // Instanced grass tufts in the play area for proximity/juice + depth cues.
+    const blade = new THREE.PlaneGeometry(0.12, 0.55);
+    blade.translate(0, 0.27, 0);
+    const mat = new THREE.MeshStandardMaterial({
+      color: 0x5b8a36, roughness: 1, side: THREE.DoubleSide,
+      alphaTest: 0.1,
+    });
+    const COUNT = 9000;
+    const mesh = new THREE.InstancedMesh(blade, mat, COUNT);
+    const m = new THREE.Matrix4();
+    const q = new THREE.Quaternion();
+    const up = new THREE.Vector3(0, 1, 0);
+    const pos = new THREE.Vector3();
+    const scl = new THREE.Vector3();
+    this._grassPhase = [];
+    for (let i = 0; i < COUNT; i++) {
+      const r = 10 + Math.random() * 120;
+      const a = Math.random() * Math.PI * 2;
+      pos.set(Math.cos(a) * r, 0, Math.sin(a) * r);
+      q.setFromAxisAngle(up, Math.random() * Math.PI);
+      const h = 0.6 + Math.random() * 0.9;
+      scl.set(1, h, 1);
+      m.compose(pos, q, scl);
+      mesh.setMatrixAt(i, m);
+    }
+    mesh.instanceMatrix.needsUpdate = true;
+    mesh.castShadow = false;
+    mesh.receiveShadow = true;
+    this.scene.add(mesh);
+  }
+
+  _buildMountains() {
+    // Low-poly ridge ring on the horizon for scale and atmosphere.
+    const mat = new THREE.MeshStandardMaterial({ color: 0x6b7a8c, roughness: 1, flatShading: true });
+    const ring = 12;
+    for (let i = 0; i < ring; i++) {
+      const a = (i / ring) * Math.PI * 2;
+      const dist = 620 + Math.random() * 120;
+      const h = 70 + Math.random() * 120;
+      const cone = new THREE.Mesh(new THREE.ConeGeometry(120 + Math.random() * 80, h, 5), mat);
+      cone.position.set(Math.cos(a) * dist, h / 2 - 10, Math.sin(a) * dist);
+      cone.rotation.y = Math.random() * Math.PI;
+      this.scene.add(cone);
+    }
   }
 
   // ---- Obstacle builders -------------------------------------------------
 
-  _box(center, size, color, opts = {}) {
-    const mesh = new THREE.Mesh(
-      new THREE.BoxGeometry(size.x, size.y, size.z),
-      new THREE.MeshLambertMaterial({ color })
-    );
-    mesh.position.copy(center);
-    mesh.castShadow = true;
-    mesh.receiveShadow = true;
-    this.scene.add(mesh);
-    if (opts.solid !== false) this._addCollider(center, size);
-    return mesh;
-  }
-
-  /** A square FPV race gate you fly through; only the frame is solid. */
-  _squareGate(x, z, rotY = 0, opening = 4.0, color = 0xff5a3c) {
-    const group = new THREE.Group();
-    group.position.set(x, 0, z);
-    group.rotation.y = rotY;
-    const bar = 0.35;
-    const baseY = 1.6;            // bottom of opening off the ground
-    const h = opening;           // opening size
-    const top = baseY + h;
-    const cx = 0;
-
-    const make = (px, py, pz, sx, sy, sz) => {
-      const m = new THREE.Mesh(
-        new THREE.BoxGeometry(sx, sy, sz),
-        new THREE.MeshLambertMaterial({ color })
-      );
-      m.position.set(px, py, pz);
-      m.castShadow = true;
-      group.add(m);
-      // collider in world space
-      const center = new THREE.Vector3(px, py, pz)
-        .applyEuler(new THREE.Euler(0, rotY, 0))
-        .add(new THREE.Vector3(x, 0, z));
-      // size axis-aligned approx (gates are axis-ish); use rotated extents
-      this._addRotatedCollider(center, new THREE.Vector3(sx, sy, sz), rotY);
-    };
-
-    make(cx - h / 2, baseY + h / 2, 0, bar, h + bar, bar);     // left post
-    make(cx + h / 2, baseY + h / 2, 0, bar, h + bar, bar);     // right post
-    make(cx, top, 0, h + bar, bar, bar);                       // top bar
-    make(cx, baseY, 0, h + bar, bar, bar);                     // bottom bar
-    // legs to ground
-    make(cx - h / 2, baseY / 2, 0, bar, baseY, bar);
-    make(cx + h / 2, baseY / 2, 0, bar, baseY, bar);
-
-    this.scene.add(group);
-    this.gates.push({
-      position: new THREE.Vector3(x, baseY + h / 2, z),
-      radius: h / 2,
+  _mat(color, opts = {}) {
+    return new THREE.MeshStandardMaterial({
+      color, roughness: opts.roughness ?? 0.85, metalness: opts.metalness ?? 0.05,
+      emissive: opts.emissive ?? 0x000000, emissiveIntensity: opts.emissiveIntensity ?? 1,
     });
   }
 
+  _box(center, size, mat, solid = true) {
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(size.x, size.y, size.z), mat);
+    mesh.position.copy(center);
+    mesh.castShadow = true; mesh.receiveShadow = true;
+    this.scene.add(mesh);
+    if (solid) this._addCollider(center, size);
+    return mesh;
+  }
+
   _addRotatedCollider(center, size, rotY) {
-    // For modest rotations we expand the AABB to cover the rotated box.
     const c = Math.abs(Math.cos(rotY)), s = Math.abs(Math.sin(rotY));
     const ex = size.x * c + size.z * s;
     const ez = size.x * s + size.z * c;
     this._addCollider(center, new THREE.Vector3(ex, size.y, ez));
   }
 
-  /** A round air gate (flag hoop) — large opening, thin ring, fly through. */
-  _airGate(x, y, z, radius = 3, rotY = 0, color = 0xffd23f) {
+  /** Glowing neon square gate. Tube frame is emissive (blooms). Fly through it. */
+  _neonGate(x, z, rotY, opening, color) {
+    const group = new THREE.Group();
+    group.position.set(x, 0, z);
+    group.rotation.y = rotY;
+    const tube = 0.16;
+    const baseY = 1.8;
+    const h = opening;
+    const frameMat = this._mat(0x101216, { roughness: 0.5, metalness: 0.6 });
+    const neonMat = new THREE.MeshStandardMaterial({
+      color, emissive: color, emissiveIntensity: 4.5, roughness: 0.4, metalness: 0.2,
+    });
+
+    const seg = (px, py, sx, sy) => {
+      // dark frame
+      const f = new THREE.Mesh(new THREE.BoxGeometry(sx + 0.12, sy + 0.12, tube + 0.12), frameMat);
+      f.position.set(px, py, 0); f.castShadow = true; group.add(f);
+      // neon tube on the inner face
+      const n = new THREE.Mesh(new THREE.BoxGeometry(sx, sy, tube), neonMat);
+      n.position.set(px, py, tube * 0.6); group.add(n);
+      const center = new THREE.Vector3(px, py, 0)
+        .applyEuler(new THREE.Euler(0, rotY, 0)).add(new THREE.Vector3(x, 0, z));
+      this._addRotatedCollider(center, new THREE.Vector3(sx, sy, tube), rotY);
+    };
+    const top = baseY + h;
+    seg(-h / 2, baseY + h / 2, tube, h);     // left
+    seg(h / 2, baseY + h / 2, tube, h);      // right
+    seg(0, top, h + tube, tube);             // top
+    seg(0, baseY, h + tube, tube);           // bottom
+    // legs
+    const legMat = this._mat(0x15171c, { metalness: 0.5, roughness: 0.6 });
+    for (const lx of [-h / 2, h / 2]) {
+      const leg = new THREE.Mesh(new THREE.BoxGeometry(tube + 0.06, baseY, tube + 0.06), legMat);
+      leg.position.set(lx, baseY / 2, 0); leg.castShadow = true; group.add(leg);
+      const center = new THREE.Vector3(lx, baseY / 2, 0)
+        .applyEuler(new THREE.Euler(0, rotY, 0)).add(new THREE.Vector3(x, 0, z));
+      this._addRotatedCollider(center, new THREE.Vector3(tube, baseY, tube), rotY);
+    }
+    this.scene.add(group);
+    this.gates.push({ position: new THREE.Vector3(x, baseY + h / 2, z), radius: h / 2 });
+  }
+
+  /** Round glowing air-gate (hoop) you dive through. */
+  _airGate(x, y, z, radius, rotY, color) {
     const ring = new THREE.Mesh(
-      new THREE.TorusGeometry(radius, 0.18, 12, 36),
-      new THREE.MeshLambertMaterial({ color })
+      new THREE.TorusGeometry(radius, 0.16, 16, 48),
+      new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 4, roughness: 0.4 })
     );
     ring.position.set(x, y, z);
     ring.rotation.y = rotY + Math.PI / 2;
     ring.castShadow = true;
     this.scene.add(ring);
-    // approximate the ring as a thin solid torus: 8 collider boxes around it
-    const seg = 10;
+    const seg = 12;
     for (let i = 0; i < seg; i++) {
       const a = (i / seg) * Math.PI * 2;
       const px = x + Math.cos(a) * radius * Math.cos(rotY + Math.PI / 2);
       const pz = z + Math.cos(a) * radius * Math.sin(rotY + Math.PI / 2);
       const py = y + Math.sin(a) * radius;
-      this._addCollider(new THREE.Vector3(px, py, pz), new THREE.Vector3(0.4, 0.4, 0.4));
+      this._addCollider(new THREE.Vector3(px, py, pz), new THREE.Vector3(0.35, 0.35, 0.35));
     }
     this.gates.push({ position: new THREE.Vector3(x, y, z), radius });
   }
 
   _flag(x, z, color) {
-    const pole = this._box(
-      new THREE.Vector3(x, 2.5, z), new THREE.Vector3(0.12, 5, 0.12), 0xeeeeee
-    );
+    this._box(new THREE.Vector3(x, 2.5, z), new THREE.Vector3(0.1, 5, 0.1),
+      this._mat(0xdddddd, { metalness: 0.6, roughness: 0.4 }));
     const cloth = new THREE.Mesh(
       new THREE.PlaneGeometry(1.6, 1.0),
-      new THREE.MeshLambertMaterial({ color, side: THREE.DoubleSide })
+      new THREE.MeshStandardMaterial({ color, roughness: 0.9, side: THREE.DoubleSide })
     );
     cloth.position.set(x + 0.85, 4.3, z);
+    cloth.castShadow = true;
     this.scene.add(cloth);
+    this.animated.push({ mesh: cloth, base: 4.3, fn: (t) => { cloth.rotation.y = Math.sin(t * 2 + x) * 0.25; } });
   }
 
   _tree(x, z, scale = 1) {
-    const trunk = this._box(
-      new THREE.Vector3(x, 1.6 * scale, z),
-      new THREE.Vector3(0.5 * scale, 3.2 * scale, 0.5 * scale), 0x6b4a2b
-    );
-    const foliage = new THREE.Mesh(
-      new THREE.IcosahedronGeometry(2.0 * scale, 0),
-      new THREE.MeshLambertMaterial({ color: 0x356b2c, flatShading: true })
-    );
-    foliage.position.set(x, 4.2 * scale, z);
-    foliage.castShadow = true;
-    this.scene.add(foliage);
-    this._addCollider(
-      new THREE.Vector3(x, 4.2 * scale, z),
-      new THREE.Vector3(3.2 * scale, 3.2 * scale, 3.2 * scale)
-    );
+    this._box(new THREE.Vector3(x, 1.7 * scale, z),
+      new THREE.Vector3(0.5 * scale, 3.4 * scale, 0.5 * scale),
+      this._mat(0x5b3f24, { roughness: 1 }));
+    const foliageMat = this._mat(0x2f5d27, { roughness: 1 });
+    foliageMat.flatShading = true;
+    for (let i = 0; i < 3; i++) {
+      const fol = new THREE.Mesh(new THREE.IcosahedronGeometry((2.2 - i * 0.4) * scale, 0), foliageMat);
+      fol.position.set(x + (Math.random() - 0.5), (3.8 + i * 1.3) * scale, z + (Math.random() - 0.5));
+      fol.castShadow = true;
+      this.scene.add(fol);
+    }
+    this._addCollider(new THREE.Vector3(x, 4.5 * scale, z),
+      new THREE.Vector3(3.4 * scale, 4 * scale, 3.4 * scale));
   }
 
-  _building(x, z, w, h, d, color = 0x9a9a9a) {
-    this._box(new THREE.Vector3(x, h / 2, z), new THREE.Vector3(w, h, d), color);
+  _building(x, z, w, h, d) {
+    const mat = this._mat(0x8d929c, { roughness: 0.7, metalness: 0.2 });
+    this._box(new THREE.Vector3(x, h / 2, z), new THREE.Vector3(w, h, d), mat);
+    // window strips (emissive, subtle)
+    const winMat = new THREE.MeshStandardMaterial({ color: 0x223044, emissive: 0x335577, emissiveIntensity: 0.6, roughness: 0.3, metalness: 0.4 });
+    for (let yy = 3; yy < h - 1; yy += 3) {
+      const strip = new THREE.Mesh(new THREE.BoxGeometry(w * 0.92, 1.1, d * 0.92), winMat);
+      strip.position.set(x, yy, z);
+      this.scene.add(strip);
+    }
   }
 
   _container(x, z, rotY, color) {
     const size = new THREE.Vector3(6, 2.6, 2.4);
-    const m = new THREE.Mesh(
-      new THREE.BoxGeometry(size.x, size.y, size.z),
-      new THREE.MeshLambertMaterial({ color })
-    );
+    const mat = this._mat(color, { roughness: 0.6, metalness: 0.35 });
+    const m = new THREE.Mesh(new THREE.BoxGeometry(size.x, size.y, size.z), mat);
     m.position.set(x, size.y / 2, z);
     m.rotation.y = rotY;
     m.castShadow = true; m.receiveShadow = true;
@@ -220,37 +277,44 @@ export class World {
   }
 
   _buildCourse() {
-    // A short race/freestyle line through the field.
-    this._squareGate(0, 8, 0, 4.0, 0xff5a3c);
-    this._squareGate(-14, -6, Math.PI / 5, 3.5, 0x3ca0ff);
-    this._squareGate(16, -20, -Math.PI / 6, 3.5, 0x59d35e);
-    this._airGate(0, 9, -36, 3.2, 0, 0xffd23f);
-    this._squareGate(-22, -46, Math.PI / 8, 4.0, 0xff5a3c);
+    // Neon race line
+    this._neonGate(0, 8, 0, 4.2, 0xff2a6d);
+    this._neonGate(-15, -7, Math.PI / 5, 3.6, 0x18e0ff);
+    this._neonGate(17, -22, -Math.PI / 6, 3.6, 0x39ff7a);
+    this._airGate(0, 9, -38, 3.4, 0, 0xffd23f);
+    this._neonGate(-24, -48, Math.PI / 8, 4.2, 0xff2a6d);
 
-    // Power-loop / dive feature: a tall building with an air gate beside it.
-    this._building(34, 6, 10, 22, 10, 0x8c8f99);
-    this._airGate(34, 16, 18, 4.0, Math.PI / 2, 0xffd23f);
+    // Dive feature: tall building + air gate beside it
+    this._building(36, 6, 11, 26, 11);
+    this._airGate(36, 18, 19, 4.2, Math.PI / 2, 0xffd23f);
 
-    // Shipping containers to fly over/around (bando vibe).
-    this._container(-30, 14, 0.2, 0xcf5a3c);
-    this._container(-30, 17, 0.2, 0x3c7fcf);
-    this._container(-24, 14, 0.2, 0x4a9a4a);
-    this._container(22, 26, Math.PI / 2.2, 0xd1a23c);
+    // Bando containers
+    this._container(-32, 15, 0.2, 0xc8472f);
+    this._container(-32, 18, 0.2, 0x2f6fc8);
+    this._container(-26, 15, 0.2, 0x3f8c3f);
+    this._container(-29, 17.5, 0.2, 0xd1a23c); // stacked
+    this._container(24, 28, Math.PI / 2.2, 0xd1a23c);
 
-    // Flags marking the line.
-    this._flag(6, 8, 0xff3344);
-    this._flag(-6, 8, 0xffffff);
-    this._flag(10, -20, 0x33aaff);
+    // Flags
+    this._flag(7, 8, 0xff3344);
+    this._flag(-7, 8, 0xffffff);
+    this._flag(11, -22, 0x33aaff);
 
-    // Trees scattered for proximity / juice.
+    // Trees
     const trees = [
-      [40, -10, 1.3], [46, 4, 1.0], [-40, -20, 1.2], [-46, 6, 1.4],
-      [12, 30, 1.1], [-12, 34, 1.0], [28, -40, 1.3], [-30, -38, 1.1],
-      [50, 30, 1.5], [-52, -10, 1.2],
+      [44, -12, 1.4], [50, 5, 1.1], [-44, -22, 1.3], [-50, 7, 1.5],
+      [13, 33, 1.2], [-13, 37, 1.1], [30, -44, 1.4], [-33, -42, 1.2],
+      [55, 33, 1.6], [-57, -11, 1.3], [-20, 28, 1.1], [22, -8, 1.0],
     ];
     for (const [tx, tz, ts] of trees) this._tree(tx, tz, ts);
 
-    // A low wall to skim / juice rolls over.
-    this._box(new THREE.Vector3(0, 1, 40), new THREE.Vector3(24, 2, 0.6), 0xb0794a);
+    // Skim wall
+    this._box(new THREE.Vector3(0, 1, 44), new THREE.Vector3(26, 2, 0.6),
+      this._mat(0xb0794a, { roughness: 0.9 }));
+  }
+
+  update(dt) {
+    this._t = (this._t || 0) + dt;
+    for (const a of this.animated) a.fn(this._t);
   }
 }
