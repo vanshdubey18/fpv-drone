@@ -8,6 +8,7 @@ import { World } from './world.js';
 import { Drone } from './drone.js';
 import { Controls } from './controls.js';
 import { HUD } from './hud.js';
+import { Settings } from './settings.js';
 
 const canvas = document.getElementById('view');
 const isTouch = matchMedia('(pointer: coarse)').matches;
@@ -86,7 +87,7 @@ const envDome = new THREE.Mesh(
   })
 );
 envScene.add(envDome);
-scene.environment = pmrem.fromScene(envScene, 0.05).texture;
+scene.environment = pmrem.fromScene(envScene, 0.04).texture;
 scene.fog = new THREE.Fog(HORIZON.clone(), 500, 1800);
 
 const world = new World(scene, sunDir);
@@ -94,6 +95,7 @@ const drone = new Drone(scene);
 const physics = new QuadPhysics();
 const controls = new Controls(document.body);
 const hud = new HUD(document.body);
+const settings = new Settings(physics);
 
 let viewName = 'fpv';
 drone.setActiveCamera(viewName);
@@ -125,7 +127,9 @@ document.getElementById('btn-view').addEventListener('click', toggleView);
 document.getElementById('btn-reset').addEventListener('click', () =>
   physics.reset(world.spawn.position, world.spawn.heading)
 );
+document.getElementById('btn-settings').addEventListener('click', () => settings.toggle());
 window.addEventListener('keydown', (e) => {
+  if (e.code === 'KeyT') settings.toggle();
   if (e.code === 'KeyV') toggleView();
   if (e.code === 'KeyR') physics.reset(world.spawn.position, world.spawn.heading);
 });

@@ -22,11 +22,20 @@ export class QuadPhysics {
     this.maxThrustAccel = this.thrustToWeight * this.gravity; // m/s^2 at 100% throttle
 
     // Betaflight Actual Rates (deg/s). These transfer directly to a real quad.
+    // `baseRates` are the reference values; live `rates` are derived from them
+    // via the user's sensitivity/expo tuning (see setTuning).
+    this.baseRates = {
+      roll:  { center: 200, max: 850 },
+      pitch: { center: 200, max: 850 },
+      yaw:   { center: 180, max: 600 },
+    };
     this.rates = {
       roll:  { center: 200, max: 850, expo: 0.40 },
       pitch: { center: 200, max: 850, expo: 0.40 },
       yaw:   { center: 180, max: 600, expo: 0.40 },
     };
+    this.tuning = { sensitivity: 1.0, expo: 0.40 };
+    this.setTuning(this.tuning.sensitivity, this.tuning.expo);
 
     // How fast the quad's actual rotation tracks the commanded rate.
     // Small time constant = snappy, well-tuned PID feel.
@@ -41,6 +50,27 @@ export class QuadPhysics {
 
     this.reset();
   }
+
+  /**
+   * Apply pilot tuning.
+   *  - sensitivity: scales the max rotation rate (how reactive the quad is).
+   *  - expo: 0..0.9, softer/finer control around stick center.
+   * Center sensitivity also scales (a touch less) so the whole curve stays
+   * consistent. Updates the live `rates` from `baseRates`.
+   */
+  setTuning(sensitivity, expo) {
+    this.tuning.sensitivity = sensitivity;
+    this.tuning.expo = expo;
+    for (const axis of ['roll', 'pitch', 'yaw']) {
+      const b = this.baseRates[axis];
+      this.rates[axis].max = b.max * sensitivity;
+      this.rates[axis].center = b.center * (0.6 + 0.4 * sensitivity);
+      this.rates[axis].expo = expo;
+    }
+  }
+
+  /** Max commanded roll/pitch rate in deg/s (for HUD readout). */
+  get maxRateDeg() { return Math.round(this.rates.roll.max); }
 
   reset(position = new THREE.Vector3(0, 1.2, 0), heading = 0) {
     this.position = position.clone();
