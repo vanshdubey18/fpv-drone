@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Vapi Voice Agent</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: 'Segoe UI', sans-serif;
+      background: #0f0f0f;
+      color: #eee;
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .card {
+      background: #1a1a1a;
+      border: 1px solid #333;
+      border-radius: 16px;
+      padding: 40px;
+      width: 360px;
+      text-align: center;
+    }
+
+    h1 { font-size: 1.5rem; margin-bottom: 6px; }
+    .subtitle { color: #888; font-size: 0.9rem; margin-bottom: 32px; }
+
+    .orb {
+      width: 100px;
+      height: 100px;
+      border-radius: 50%;
+      background: #222;
+      border: 3px solid #444;
+      margin: 0 auto 28px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 2.5rem;
+      transition: border-color 0.3s, box-shadow 0.3s;
+    }
+
+    .orb.active {
+      border-color: #4ade80;
+      box-shadow: 0 0 24px #4ade8066;
+      animation: pulse 1.5s infinite;
+    }
+
+    @keyframes pulse {
+      0%, 100% { box-shadow: 0 0 16px #4ade8044; }
+      50%       { box-shadow: 0 0 36px #4ade8088; }
+    }
+
+    #status {
+      font-size: 0.85rem;
+      color: #888;
+      margin-bottom: 24px;
+      min-height: 1.2em;
+    }
+
+    button {
+      width: 100%;
+      padding: 14px;
+      border-radius: 10px;
+      border: none;
+      font-size: 1rem;
+      cursor: pointer;
+      font-weight: 600;
+      transition: opacity 0.2s;
+    }
+
+    button:disabled { opacity: 0.4; cursor: not-allowed; }
+
+    #btn-start { background: #4ade80; color: #000; margin-bottom: 10px; }
+    #btn-stop  { background: #f87171; color: #000; }
+
+    .transcript {
+      margin-top: 24px;
+      background: #111;
+      border: 1px solid #2a2a2a;
+      border-radius: 10px;
+      padding: 12px;
+      height: 140px;
+      overflow-y: auto;
+      text-align: left;
+      font-size: 0.8rem;
+      line-height: 1.5;
+      color: #aaa;
+    }
+
+    .transcript p { margin-bottom: 6px; }
+    .transcript .user  { color: #60a5fa; }
+    .transcript .agent { color: #4ade80; }
+  </style>
+</head>
+<body>
+
+<div class="card">
+  <h1 id="agent-name">My Voice Agent</h1>
+  <p class="subtitle" id="agent-desc">Powered by Vapi</p>
+
+  <div class="orb" id="orb">🎙️</div>
+
+  <div id="status">Ready — press Start to talk</div>
+
+  <button id="btn-start">Start Call</button>
+  <button id="btn-stop" disabled>End Call</button>
+
+  <div class="transcript" id="transcript">
+    <p style="color:#555">Transcript will appear here…</p>
+  </div>
+</div>
+
+<script>
+  // ─────────────────────────────────────────────────────────────
+  //  CUSTOMIZE HERE — change these to make it your own
+  // ─────────────────────────────────────────────────────────────
+
+  const CONFIG = {
+    // Get your public key from https://dashboard.vapi.ai → Account → API Keys
+    vapiPublicKey: "YOUR_VAPI_PUBLIC_KEY",
+
+    // Either paste an Assistant ID from the Vapi dashboard...
+    assistantId: "YOUR_ASSISTANT_ID",
+
+    // ...OR define the assistant inline (if assistantId is set, this is ignored)
+    inlineAssistant: {
+      name: "Alex",
+      firstMessage: "Hey! I'm Alex, your voice assistant. How can I help you today?",
+      model: {
+        provider: "openai",
+        model: "gpt-4o-mini",
+        systemPrompt:
+          "You are Alex, a friendly and helpful voice assistant. " +
+          "Keep your answers short and conversational since this is a voice call. " +
+          "Be warm, helpful, and to the point."
+      },
+      voice: {
+        provider: "playht",
+        voiceId: "jennifer"       // try: jennifer, michael, george, sarah
+      }
+    },
+
+    // UI labels
+    agentName:  "Alex — Voice Assistant",
+    agentDesc:  "Powered by Vapi · GPT-4o mini"
+  };
+
+  // ─────────────────────────────────────────────────────────────
+  //  Nothing below needs to change for a basic setup
+  // ─────────────────────────────────────────────────────────────
+
+  document.getElementById("agent-name").textContent = CONFIG.agentName;
+  document.getElementById("agent-desc").textContent = CONFIG.agentDesc;
+
+  const orb        = document.getElementById("orb");
+  const statusEl   = document.getElementById("status");
+  const transcript = document.getElementById("transcript");
+  const btnStart   = document.getElementById("btn-start");
+  const btnStop    = document.getElementById("btn-stop");
+
+  function setStatus(msg) { statusEl.textContent = msg; }
+
+  function addLine(role, text) {
+    const p = document.createElement("p");
+    p.className = role;
+    p.textContent = (role === "user" ? "You: " : "Agent: ") + text;
+    if (transcript.firstChild?.style?.color === "rgb(85, 85, 85)") {
+      transcript.innerHTML = "";
+    }
+    transcript.appendChild(p);
+    transcript.scrollTop = transcript.scrollHeight;
+  }
+
+  // Load Vapi SDK from CDN
+  const script = document.createElement("script");
+  script.src = "https://cdn.jsdelivr.net/npm/@vapi-ai/web@latest/dist/vapi.js";
+  script.onload = initVapi;
+  document.head.appendChild(script);
+
+  let vapi;
+
+  function initVapi() {
+    if (!window.Vapi) { setStatus("Failed to load Vapi SDK"); return; }
+
+    vapi = new window.Vapi(CONFIG.vapiPublicKey);
+
+    vapi.on("call-start", () => {
+      orb.classList.add("active");
+      setStatus("Call connected — speak now");
+      btnStart.disabled = true;
+      btnStop.disabled  = false;
+    });
+
+    vapi.on("call-end", () => {
+      orb.classList.remove("active");
+      setStatus("Call ended");
+      btnStart.disabled = false;
+      btnStop.disabled  = true;
+    });
+
+    vapi.on("speech-start", () => setStatus("Agent is speaking…"));
+    vapi.on("speech-end",   () => setStatus("Listening…"));
+
+    vapi.on("message", (msg) => {
+      if (msg.type === "transcript" && msg.transcriptType === "final") {
+        addLine(msg.role === "user" ? "user" : "agent", msg.transcript);
+      }
+    });
+
+    vapi.on("error", (e) => {
+      setStatus("Error: " + (e?.message || JSON.stringify(e)));
+      orb.classList.remove("active");
+      btnStart.disabled = false;
+      btnStop.disabled  = true;
+    });
+  }
+
+  btnStart.addEventListener("click", () => {
+    if (!vapi) { setStatus("SDK not ready yet, try again"); return; }
+    setStatus("Connecting…");
+    btnStart.disabled = true;
+
+    const callConfig = CONFIG.assistantId && CONFIG.assistantId !== "YOUR_ASSISTANT_ID"
+      ? CONFIG.assistantId
+      : CONFIG.inlineAssistant;
+
+    vapi.start(callConfig);
+  });
+
+  btnStop.addEventListener("click", () => {
+    vapi && vapi.stop();
+  });
+</script>
+
+</body>
+</html>
