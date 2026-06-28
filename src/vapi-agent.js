@@ -1,58 +1,24 @@
-// Vapi voice agent for FPV Drone Simulator
-// Provides an AI co-pilot you can talk to for tips, controls, and commands.
+// ElevenLabs Conversational AI voice agent for FPV Drone Simulator
+// Uses the @11labs/client WebSocket SDK for low-latency voice conversations.
 
-const VAPI_PUBLIC_KEY = 'YOUR_VAPI_PUBLIC_KEY'; // Replace with your Vapi public key
-const ASSISTANT_CONFIG = {
-  name: 'FPV Co-Pilot',
-  voice: {
-    provider: '11labs',
-    voiceId: 'pNInz6obpgDQGcFmaJgB', // Adam — clear, neutral
-  },
-  model: {
-    provider: 'anthropic',
-    model: 'claude-haiku-4-5-20251001',
-    messages: [
-      {
-        role: 'system',
-        content: `You are an FPV drone racing co-pilot AI embedded in a browser-based drone simulator.
-Your job is to help the pilot with:
-- Tips on acro mode flying (no self-leveling, tilt first then throttle, small inputs)
-- Gate passing and freestyle tricks
-- Explaining controls: Left stick = throttle (up/down) & yaw (L/R), Right stick = pitch (up/down) & roll (L/R)
-- Motivating and coaching the pilot
-- Answering questions about the simulator (VIEW button toggles FPV/chase cam, RESET respawns, RATES changes sensitivity)
-
-When the pilot says "reset" or "respawn", confirm you heard them and mention they can press RESET or R.
-When they say "switch view" or "change camera", mention VIEW button or V key.
-When they ask about settings/rates, mention ⚙ RATES button or T key.
-
-Be concise, energetic, and use FPV culture language. Keep responses under 3 sentences unless asked for more detail.`
-      }
-    ],
-    temperature: 0.7,
-  },
-  firstMessage: "Co-pilot online! I'm ready to help you rip some gates. What do you need?",
-};
+const ELEVENLABS_AGENT_ID = 'YOUR_AGENT_ID'; // Replace with your ElevenLabs Agent ID
 
 export class VapiAgent {
   constructor() {
-    this.vapi = null;
+    this.conversation = null;
     this.isCallActive = false;
-    this.isMuted = false;
     this._buildUI();
     this._loadSDK();
   }
 
   _buildUI() {
-    // Floating mic button
     this.btn = document.createElement('button');
     this.btn.id = 'vapi-btn';
     this.btn.innerHTML = `<span class="vapi-icon">🎙️</span><span class="vapi-label">CO-PILOT</span>`;
-    this.btn.title = 'Talk to AI Co-Pilot';
+    this.btn.title = 'Talk to AI Co-Pilot (ElevenLabs)';
     this.btn.addEventListener('click', () => this._toggle());
     document.body.appendChild(this.btn);
 
-    // Status indicator
     this.status = document.createElement('div');
     this.status.id = 'vapi-status';
     this.status.className = 'vapi-status hidden';
@@ -60,65 +26,85 @@ export class VapiAgent {
   }
 
   _loadSDK() {
-    // Load Vapi Web SDK from CDN
+    // Load ElevenLabs Conversational AI client from CDN (UMD bundle)
     const script = document.createElement('script');
-    script.src = 'https://cdn.jsdelivr.net/npm/@vapi-ai/web@latest/dist/vapi.js';
-    script.onload = () => this._initVapi();
+    script.src = 'https://cdn.jsdelivr.net/npm/@11labs/client@latest/dist/index.umd.js';
+    script.onload = () => this._setStatus('', 'hidden');
     script.onerror = () => this._setStatus('SDK load failed', 'error');
     document.head.appendChild(script);
   }
 
-  _initVapi() {
-    if (!window.Vapi) {
-      this._setStatus('Vapi not available', 'error');
-      return;
+  async _toggle() {
+    if (this.isCallActive) {
+      await this._stopCall();
+    } else {
+      await this._startCall();
     }
-    this.vapi = new window.Vapi(VAPI_PUBLIC_KEY);
-
-    this.vapi.on('call-start', () => {
-      this.isCallActive = true;
-      this.btn.classList.add('active');
-      this._setStatus('Co-pilot connected', 'active');
-    });
-
-    this.vapi.on('call-end', () => {
-      this.isCallActive = false;
-      this.btn.classList.remove('active', 'muted');
-      this._setStatus('', 'hidden');
-    });
-
-    this.vapi.on('speech-start', () => {
-      this._setStatus('Co-pilot speaking...', 'speaking');
-    });
-
-    this.vapi.on('speech-end', () => {
-      if (this.isCallActive) this._setStatus('Listening...', 'listening');
-    });
-
-    this.vapi.on('error', (err) => {
-      console.error('[Vapi]', err);
-      this._setStatus('Error — check API key', 'error');
-      this.isCallActive = false;
-      this.btn.classList.remove('active');
-    });
   }
 
-  async _toggle() {
-    if (!this.vapi) {
-      this._setStatus('Loading SDK...', 'loading');
+  async _startCall() {
+    if (!window.ElevenLabsClient && !window['@11labs/client']) {
+      this._setStatus('SDK not ready — try again', 'error');
       return;
     }
 
-    if (this.isCallActive) {
-      this.vapi.stop();
-    } else {
-      this._setStatus('Connecting...', 'loading');
-      try {
-        await this.vapi.start(ASSISTANT_CONFIG);
-      } catch (e) {
-        console.error('[Vapi start]', e);
-        this._setStatus('Failed to connect', 'error');
-      }
+    const ElevenLabs = window.ElevenLabsClient || window['@11labs/client'];
+    const Conversation = ElevenLabs?.Conversation || ElevenLabs?.default?.Conversation;
+
+    if (!Conversation) {
+      this._setStatus('SDK load failed', 'error');
+      return;
+    }
+
+    this._setStatus('Connecting...', 'loading');
+    this.btn.disabled = true;
+
+    try {
+      this.conversation = await Conversation.startSession({
+        agentId: ELEVENLABS_AGENT_ID,
+
+        onConnect: () => {
+          this.isCallActive = true;
+          this.btn.disabled = false;
+          this.btn.classList.add('active');
+          this._setStatus('Co-pilot connected', 'active');
+        },
+
+        onDisconnect: () => {
+          this.isCallActive = false;
+          this.btn.disabled = false;
+          this.btn.classList.remove('active');
+          this._setStatus('', 'hidden');
+          this.conversation = null;
+        },
+
+        onError: (msg) => {
+          console.error('[ElevenLabs]', msg);
+          this._setStatus('Error — check Agent ID', 'error');
+          this.isCallActive = false;
+          this.btn.disabled = false;
+          this.btn.classList.remove('active');
+        },
+
+        onModeChange: ({ mode }) => {
+          if (!this.isCallActive) return;
+          if (mode === 'speaking') {
+            this._setStatus('Co-pilot speaking...', 'speaking');
+          } else {
+            this._setStatus('Listening...', 'listening');
+          }
+        },
+      });
+    } catch (e) {
+      console.error('[ElevenLabs start]', e);
+      this._setStatus('Failed to connect', 'error');
+      this.btn.disabled = false;
+    }
+  }
+
+  async _stopCall() {
+    if (this.conversation) {
+      await this.conversation.endSession();
     }
   }
 
