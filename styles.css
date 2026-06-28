@@ -158,3 +158,46 @@ input[type=range]::-moz-range-thumb {
   letter-spacing: 2px; box-shadow: 0 6px 20px rgba(60,160,255,.4);
 }
 .btn-start:active { transform: scale(.97); }
+
+/* ---------- Vapi Voice Agent ---------- */
+#vapi-btn {
+  position: fixed;
+  bottom: calc(env(safe-area-inset-bottom, 18px) + 190px);
+  left: 50%; transform: translateX(-50%);
+  z-index: 7;
+  display: flex; align-items: center; gap: 7px;
+  background: rgba(20,22,28,.75); color: #fff;
+  border: 1px solid rgba(255,255,255,.25);
+  padding: 10px 18px; border-radius: 50px;
+  font-size: 13px; font-weight: 700; letter-spacing: 1px;
+  backdrop-filter: blur(8px);
+  transition: background .2s, box-shadow .2s, border-color .2s;
+  cursor: pointer;
+}
+#vapi-btn .vapi-icon { font-size: 16px; line-height: 1; }
+#vapi-btn.active {
+  background: rgba(255,60,60,.65);
+  border-color: rgba(255,100,100,.6);
+  box-shadow: 0 0 18px rgba(255,60,60,.45);
+  animation: vapi-pulse 1.8s infinite;
+}
+@keyframes vapi-pulse {
+  0%, 100% { box-shadow: 0 0 12px rgba(255,60,60,.4); }
+  50%       { box-shadow: 0 0 28px rgba(255,60,60,.75); }
+}
+.vapi-status {
+  position: fixed;
+  bottom: calc(env(safe-area-inset-bottom, 18px) + 243px);
+  left: 50%; transform: translateX(-50%);
+  z-index: 7;
+  background: rgba(10,12,18,.8); color: #aee;
+  padding: 5px 14px; border-radius: 20px;
+  font-size: 12px; font-weight: 600; letter-spacing: .5px;
+  white-space: nowrap; pointer-events: none;
+  backdrop-filter: blur(6px);
+}
+.vapi-status.hidden { display: none; }
+.vapi-status[data-state="error"] { color: #ff7a7a; }
+.vapi-status[data-state="active"],
+.vapi-status[data-state="listening"] { color: #37e07a; }
+.vapi-status[data-state="speaking"] { color: #58b6ff; }

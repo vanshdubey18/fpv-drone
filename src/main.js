@@ -9,6 +9,7 @@ import { Drone } from './drone.js';
 import { Controls } from './controls.js';
 import { HUD } from './hud.js';
 import { Settings } from './settings.js';
+import { VapiAgent } from './vapi-agent.js';
 
 const canvas = document.getElementById('view');
 const isTouch = matchMedia('(pointer: coarse)').matches;
@@ -96,6 +97,7 @@ const physics = new QuadPhysics();
 const controls = new Controls(document.body);
 const hud = new HUD(document.body);
 const settings = new Settings(physics);
+const vapiAgent = new VapiAgent();
 
 let viewName = 'fpv';
 drone.setActiveCamera(viewName);
