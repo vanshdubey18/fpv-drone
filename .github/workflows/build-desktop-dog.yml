@@ -9,6 +9,11 @@ on:
     # push a tag like  dog-v1.0.0  to publish the .exe on the repo's Releases page
     tags: ['dog-v*']
   workflow_dispatch:
+    inputs:
+      release_tag:
+        description: 'Optional: publish a GitHub Release with this tag (e.g. dog-v1.0.0)'
+        required: false
+        default: ''
 
 permissions:
   contents: write
@@ -51,8 +56,12 @@ jobs:
           path: desktop-dog/dist/DesktopDog.exe
           if-no-files-found: error
 
-      - name: Publish release (dog-v* tags only)
-        if: github.ref_type == 'tag' && startsWith(github.ref_name, 'dog-v')
+      - name: Publish release (dog-v* tags, or a manual run with release_tag filled in)
+        if: (github.ref_type == 'tag' && startsWith(github.ref_name, 'dog-v')) || inputs.release_tag != ''
         uses: softprops/action-gh-release@v2
         with:
+          tag_name: ${{ inputs.release_tag || github.ref_name }}
+          target_commitish: ${{ github.sha }}
+          name: Desktop Dog ${{ inputs.release_tag || github.ref_name }}
+          body: "Double-click DesktopDog.exe. If Windows says 'Windows protected your PC', click More info, then Run anyway."
           files: desktop-dog/dist/DesktopDog.exe
