@@ -1,0 +1,58 @@
+name: Build Desktop Dog (Windows .exe)
+
+on:
+  push:
+    branches: ['claude/**', main]
+    paths:
+      - 'desktop-dog/**'
+      - '.github/workflows/build-desktop-dog.yml'
+    # push a tag like  dog-v1.0.0  to publish the .exe on the repo's Releases page
+    tags: ['dog-v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: desktop-dog
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: desktop-dog/package-lock.json
+
+      - run: npm ci
+
+      - name: Build portable .exe
+        run: npm run dist
+
+      - name: Smoke test the built .exe (starts, loads every sprite, draws frames)
+        shell: pwsh
+        run: |
+          $result = Join-Path $env:RUNNER_TEMP 'dog-smoke.json'
+          Start-Process -FilePath "$PWD\dist\DesktopDog.exe" -ArgumentList "--smoke=$result" | Out-Null
+          # the portable launcher may return before the app is done: poll for the result file
+          for ($i = 0; $i -lt 90 -and -not (Test-Path $result); $i++) { Start-Sleep -Seconds 1 }
+          if (-not (Test-Path $result)) { Write-Error 'The app never wrote a smoke-test result'; exit 1 }
+          $json = Get-Content $result -Raw
+          Write-Host $json
+          if (-not ((ConvertFrom-Json $json).ok)) { Write-Error 'Smoke test reported a problem'; exit 1 }
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DesktopDog-windows
+          path: desktop-dog/dist/DesktopDog.exe
+          if-no-files-found: error
+
+      - name: Publish release (dog-v* tags only)
+        if: github.ref_type == 'tag' && startsWith(github.ref_name, 'dog-v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: desktop-dog/dist/DesktopDog.exe

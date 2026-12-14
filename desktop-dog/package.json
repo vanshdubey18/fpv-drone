@@ -1,0 +1,36 @@
+{
+  "name": "desktop-dog",
+  "productName": "Desktop Dog",
+  "version": "1.0.0",
+  "description": "A golden retriever that walks, runs, sits and sleeps on your Windows taskbar.",
+  "main": "main.js",
+  "private": true,
+  "author": "Desktop Dog",
+  "license": "MIT",
+  "scripts": {
+    "start": "electron .",
+    "dist": "electron-builder --win portable --x64 --publish never"
+  },
+  "devDependencies": {
+    "electron": "^33.2.1",
+    "electron-builder": "^25.1.8"
+  },
+  "build": {
+    "appId": "com.desktopdog.pet",
+    "productName": "Desktop Dog",
+    "files": [
+      "main.js",
+      "preload.js",
+      "renderer/**/*",
+      "assets/sprites/**/*",
+      "assets/icon.png",
+      "assets/tray.png",
+      "package.json"
+    ],
+    "win": {
+      "icon": "assets/icon.png",
+      "target": [{ "target": "portable", "arch": ["x64"] }],
+      "artifactName": "DesktopDog.exe"
+    }
+  }
+}

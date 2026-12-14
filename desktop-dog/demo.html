@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Desktop Dog — browser demo</title>
+  <style>
+    html, body { margin: 0; height: 100%; overflow: hidden; font-family: "Segoe UI", system-ui, sans-serif; }
+    #desk { position: fixed; inset: 0; background: linear-gradient(135deg, #1b2f5e 0%, #2d62b8 45%, #7fd0ee 100%); }
+    #hint { position: fixed; left: 20px; top: 16px; color: rgba(255,255,255,.85); font-size: 14px; line-height: 1.5;
+            text-shadow: 0 1px 4px rgba(0,0,0,.4); max-width: 520px; }
+    #c { position: fixed; left: 0; top: 0; width: 100%; height: calc(100% - 48px); }
+    #bar { position: fixed; left: 0; right: 0; bottom: 0; height: 48px; background: rgba(28,30,36,.94);
+           border-top: 1px solid rgba(255,255,255,.14); display: flex; align-items: center; justify-content: center; gap: 10px; }
+    #bar button { background: rgba(255,255,255,.1); border: 1px solid rgba(255,255,255,.18); color: #fff; padding: 7px 14px;
+                  border-radius: 8px; font: 600 13px "Segoe UI", system-ui, sans-serif; cursor: pointer; }
+    #bar button:hover { background: rgba(255,255,255,.2); }
+  </style>
+</head>
+<body>
+  <div id="desk"></div>
+  <div id="hint"><b>Desktop Dog — demo</b><br>This is the same code the Windows app runs, on a pretend desktop.
+    Click the dog to pet it, double-click to make it bark, drag it up and drop it.</div>
+  <canvas id="c"></canvas>
+  <div id="bar">
+    <button onclick="__dog.runCommand('come')">Come here</button>
+    <button onclick="__dog.runCommand('bark')">Woof</button>
+    <button onclick="__dog.runCommand('nap')">Nap</button>
+    <button onclick="__dog.runCommand('wake')">Wake up</button>
+  </div>
+  <script>window.DOG_SPRITE_BASE = 'assets/sprites/';</script>
+  <script src="renderer/pet.js"></script>
+</body>
+</html>

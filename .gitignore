@@ -2,3 +2,7 @@ node_modules/
 *.log
 .DS_Store
 .vercel/
+
+# desktop-dog
+desktop-dog/node_modules/
+desktop-dog/dist/

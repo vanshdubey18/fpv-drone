@@ -1,0 +1,50 @@
+{
+  "sit_front": {
+    "files": [
+      "sit_front.png"
+    ],
+    "faces": "front",
+    "w": 208,
+    "h": 290
+  },
+  "sit_side": {
+    "files": [
+      "sit_side.png"
+    ],
+    "faces": "front",
+    "w": 214,
+    "h": 294
+  },
+  "walk": {
+    "files": [
+      "walk.png"
+    ],
+    "faces": "right",
+    "w": 336,
+    "h": 247
+  },
+  "sleep": {
+    "files": [
+      "sleep.png"
+    ],
+    "faces": "left",
+    "w": 285,
+    "h": 152
+  },
+  "run": {
+    "files": [
+      "run.png"
+    ],
+    "faces": "left",
+    "w": 305,
+    "h": 257
+  },
+  "sit_cap": {
+    "files": [
+      "sit_cap.png"
+    ],
+    "faces": "front",
+    "w": 226,
+    "h": 312
+  }
+}
