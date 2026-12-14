@@ -21,8 +21,13 @@
   const rnd = (a, b) => a + Math.random() * (b - a);
 
   const errors = [];
-  window.addEventListener('error', (e) => errors.push(String(e.message)));
-  window.addEventListener('unhandledrejection', (e) => errors.push(String(e.reason)));
+  let errLogs = 0;
+  function reportError(msg) {
+    errors.push(msg);
+    if (api && api.log && errLogs++ < 20) api.log(msg);   // lands in the app's log file
+  }
+  window.addEventListener('error', (e) => reportError(String(e.message)));
+  window.addEventListener('unhandledrejection', (e) => reportError(String(e.reason)));
 
   let cfg = { name: 'Alex', size: 0.7, activity: 1, sleepAfterSec: 120, sounds: false, floorOffset: 2 };
 
@@ -30,7 +35,13 @@
   let W = 0, H = 0, DPR = 1;
   function resize() {
     DPR = Math.min(window.devicePixelRatio || 1, 2);
-    W = canvas.clientWidth; H = canvas.clientHeight;
+    // Never draw outside the real work area, even if Windows made the window bigger than the screen
+    // (happens on some 125%/150% scaled displays): the dog must stay where you can see him.
+    canvas.style.width = ''; canvas.style.height = '';
+    const scr = window.screen || {};
+    W = Math.min(canvas.clientWidth, scr.availWidth || Infinity);
+    H = Math.min(canvas.clientHeight, scr.availHeight || Infinity);
+    canvas.style.width = W + 'px'; canvas.style.height = H + 'px';
     canvas.width = Math.round(W * DPR); canvas.height = Math.round(H * DPR);
     ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
     if (dog && grounded()) dog.y = floorY();
@@ -425,6 +436,12 @@
     } else if (name === 'wake') {
       dog.wantSleep = false;
       if (dog.state === 'sleep') setState('wake');
+    } else if (name === 'find') {            // "where did he go?" -> middle of the screen, standing
+      dog.wantSleep = false;
+      resize();
+      dog.x = W / 2; dog.y = floorY();
+      setState('idle');
+      say(`I'm here!`, 2);
     }
   }
 
@@ -489,13 +506,19 @@
     if (acc < minStep) return;
     dt = acc; acc = 0;
 
-    dog.t += dt;
-    dog.rot = 0; dog.yoff = 0; dog.sx = 1; dog.sy = 1; dog.pivotY = 0;
-    STATES[dog.state].update(dt);
-    if (dog.popT < 1) dog.popT = Math.min(1, dog.popT + dt / 0.22);
-    updateFx(dt);
-    draw();
-    frames++;
+    try {
+      dog.t += dt;
+      dog.rot = 0; dog.yoff = 0; dog.sx = 1; dog.sy = 1; dog.pivotY = 0;
+      STATES[dog.state].update(dt);
+      if (dog.popT < 1) dog.popT = Math.min(1, dog.popT + dt / 0.22);
+      updateFx(dt);
+      draw();
+      frames++;
+    } catch (err) {
+      // one bad frame must never make the dog vanish: log it, reset him to standing, carry on
+      reportError('frame error: ' + (err && err.stack || err));
+      try { dog.y = floorY(); dog.x = clamp(dog.x, 40, Math.max(41, W - 40)); setState('idle'); } catch (e2) { /* ignore */ }
+    }
   }
 
   // ------------------------------------------------------------------ boot

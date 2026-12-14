@@ -8,6 +8,7 @@ contextBridge.exposeInMainWorld('dogApi', {
   setInteractive: (on) => ipcRenderer.send('pet:interactive', !!on),
   openSpritesFolder: () => ipcRenderer.send('app:openSprites'),
   command: (name) => ipcRenderer.send('app:cmd', name),
+  log: (msg) => ipcRenderer.send('app:log', msg),
   smokeResult: (r) => ipcRenderer.send('smoke:result', r),
   onConfig: (cb) => ipcRenderer.on('cfg', (_e, c) => cb(c)),
   onCommand: (cb) => ipcRenderer.on('cmd', (_e, n) => cb(n)),

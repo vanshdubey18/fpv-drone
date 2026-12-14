@@ -12,6 +12,23 @@ const path = require('path');
 const fs = require('fs');
 const { pathToFileURL } = require('url');
 
+// An overlay window that is fully transparent can be treated by Chromium as "hidden behind other
+// windows" and stop painting. Never let it do that.
+app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion');
+app.commandLine.appendSwitch('disable-backgrounding-occluded-windows', 'true');
+
+// ---- tiny log file (tray -> "Open log") so problems can be diagnosed on a real PC ----
+const logPath = () => path.join(app.getPath('userData'), 'dog.log');
+function log(...parts) {
+  try {
+    const line = parts.map((p) => (typeof p === 'string' ? p : JSON.stringify(p))).join(' ');
+    fs.mkdirSync(path.dirname(logPath()), { recursive: true });
+    fs.appendFileSync(logPath(), `${new Date().toISOString()} ${line}\n`);
+  } catch (e) { /* logging must never crash the app */ }
+}
+process.on('uncaughtException', (e) => log('UNCAUGHT', String(e && e.stack || e)));
+process.on('unhandledRejection', (e) => log('UNHANDLED REJECTION', String(e && e.stack || e)));
+
 const DEFAULTS = {
   name: 'Alex',
   size: 0.7,            // 1.0 = sprite art at its native (2x) resolution / 2
@@ -110,14 +127,47 @@ function createPetWindow() {
   petWin.setAlwaysOnTop(true, 'screen-saver');
   petWin.setIgnoreMouseEvents(true, { forward: true });
   petWin.loadFile(path.join(__dirname, 'renderer', 'index.html'));
-  petWin.once('ready-to-show', () => { if (petVisible) petWin.showInactive(); });
-  petWin.on('closed', () => { petWin = null; });
+  petWin.once('ready-to-show', () => {
+    if (petVisible) petWin.showInactive();
+    fitPetWindow();                       // on scaled (125%/150%) displays Windows can get the size wrong the first time
+    setTimeout(fitPetWindow, 800);
+    log('pet window shown; bounds', petWin.getBounds(), 'workArea', workArea());
+  });
+  petWin.webContents.on('render-process-gone', (_e, d) => {
+    log('RENDERER GONE', d);
+    setTimeout(() => { if (petWin && !petWin.isDestroyed()) petWin.reload(); }, 500);
+  });
+  petWin.webContents.on('did-fail-load', (_e, code, desc) => log('did-fail-load', code, desc));
+  petWin.on('unresponsive', () => log('pet window unresponsive'));
+  petWin.on('hide', () => log('pet window hidden'));
+  petWin.on('closed', () => { log('pet window closed'); petWin = null; });
 }
 
+/** Put the overlay exactly over the work area (screen minus taskbar), retrying once for DPI quirks. */
+let fitLogs = 0;
 function fitPetWindow() {
-  if (!petWin) return;
+  if (!petWin || petWin.isDestroyed()) return;
   const wa = workArea();
-  petWin.setBounds({ x: wa.x, y: wa.y, width: wa.width, height: wa.height });
+  const target = { x: wa.x, y: wa.y, width: wa.width, height: wa.height };
+  petWin.setBounds(target);
+  const b = petWin.getBounds();
+  if (Math.abs(b.width - wa.width) > 3 || Math.abs(b.height - wa.height) > 3) {
+    petWin.setBounds(target);             // known Electron workaround: apply twice
+    if (fitLogs++ < 5) log('overlay size mismatch, got', petWin.getBounds(), 'wanted', target, 'scale', screen.getPrimaryDisplay().scaleFactor);
+  }
+}
+
+/** Every few seconds: make sure the overlay is still shown, on top and the right size. */
+let watchdogLogs = 0;
+function watchdog() {
+  if (!petWin || petWin.isDestroyed() || !petVisible) return;
+  if (!petWin.isVisible()) { if (watchdogLogs++ < 5) log('watchdog: overlay was hidden, showing it'); petWin.showInactive(); }
+  if (!petWin.isAlwaysOnTop()) { if (watchdogLogs++ < 5) log('watchdog: lost always-on-top'); petWin.setAlwaysOnTop(true, 'screen-saver'); }
+  const b = petWin.getBounds(), wa = workArea();
+  if (Math.abs(b.x - wa.x) > 3 || Math.abs(b.y - wa.y) > 3 || Math.abs(b.width - wa.width) > 3 || Math.abs(b.height - wa.height) > 3) {
+    if (watchdogLogs++ < 5) log('watchdog: overlay moved/resized', b, 'expected', wa);
+    fitPetWindow();
+  }
 }
 
 function send(channel, payload) {
@@ -151,6 +201,15 @@ function buildTray() {
     { label: 'Say woof', click: () => send('cmd', 'bark') },
     { label: 'Take a nap', click: () => send('cmd', 'nap') },
     { label: 'Wake up', click: () => send('cmd', 'wake') },
+    {
+      label: 'Find my dog (bring him back)',
+      click: () => {
+        petVisible = true;
+        if (petWin) { petWin.showInactive(); fitPetWindow(); petWin.setAlwaysOnTop(true, 'screen-saver'); }
+        send('cmd', 'find');
+        tray.refreshMenu();
+      },
+    },
     { type: 'separator' },
     {
       label: petVisible ? 'Hide dog' : 'Show dog',
@@ -162,6 +221,7 @@ function buildTray() {
     },
     { label: 'Settings…', click: openSettings },
     { label: 'Open sprites folder', click: () => shell.openPath(spritesUserDir()) },
+    { label: 'Open log file', click: () => shell.openPath(logPath()) },
     { type: 'separator' },
     { label: 'Quit', click: () => app.quit() },
   ]);
@@ -192,6 +252,7 @@ function setupIpc() {
   });
   ipcMain.on('app:openSprites', () => shell.openPath(spritesUserDir()));
   ipcMain.on('app:cmd', (_e, name) => send('cmd', name));
+  ipcMain.on('app:log', (_e, msg) => log('renderer:', String(msg).slice(0, 500)));
   ipcMain.on('smoke:result', (_e, result) => {
     if (!SMOKE_FILE) return;
     try { fs.writeFileSync(SMOKE_FILE, JSON.stringify(result)); } catch (e) { /* ignore */ }
@@ -200,11 +261,15 @@ function setupIpc() {
 }
 
 app.whenReady().then(() => {
+  try { if (fs.statSync(logPath()).size > 300000) fs.writeFileSync(logPath(), ''); } catch (e) { /* no log yet */ }
   loadConfig();
+  log('start', { v: app.getVersion(), electron: process.versions.electron, packaged: app.isPackaged, platform: process.platform });
+  log('displays', screen.getAllDisplays().map((d) => ({ id: d.id, scale: d.scaleFactor, bounds: d.bounds, work: d.workArea, primary: d.id === screen.getPrimaryDisplay().id })));
   setupIpc();
   createPetWindow();
   buildTray();
   applyLoginItem();
+  setInterval(watchdog, 3000);
 
   // tell the dog how long you've been away so it can nap
   setInterval(() => {
