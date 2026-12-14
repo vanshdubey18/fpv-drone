@@ -13,7 +13,7 @@ const fs = require('fs');
 const { pathToFileURL } = require('url');
 
 const DEFAULTS = {
-  name: 'Buddy',
+  name: 'Alex',
   size: 0.7,            // 1.0 = sprite art at its native (2x) resolution / 2
   activity: 1.0,        // 0.4 lazy .. 1.8 hyper
   sleepAfterSec: 120,   // nap when you've been away this long

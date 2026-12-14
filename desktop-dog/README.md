@@ -2,7 +2,7 @@
 
 ![sit, walk, run, happy, sleep](docs/preview.png)
 
-Your golden retriever, living on your Windows taskbar. He walks along the edge of the
+Alex, your golden retriever, living on your Windows taskbar. He walks along the edge of the
 taskbar, runs laps, sits and looks around, barks, and curls up for a nap — and wakes up
 and shakes himself off when you come back to the keyboard.
 

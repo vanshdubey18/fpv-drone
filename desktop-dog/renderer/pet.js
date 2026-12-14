@@ -24,7 +24,7 @@
   window.addEventListener('error', (e) => errors.push(String(e.message)));
   window.addEventListener('unhandledrejection', (e) => errors.push(String(e.reason)));
 
-  let cfg = { name: 'Buddy', size: 0.7, activity: 1, sleepAfterSec: 120, sounds: false, floorOffset: 2 };
+  let cfg = { name: 'Alex', size: 0.7, activity: 1, sleepAfterSec: 120, sounds: false, floorOffset: 2 };
 
   // ------------------------------------------------------------------ canvas
   let W = 0, H = 0, DPR = 1;

@@ -31,7 +31,7 @@
     paint();
   }
 
-  $('name').addEventListener('input', (e) => save({ name: e.target.value.trim() || 'Buddy' }));
+  $('name').addEventListener('input', (e) => save({ name: e.target.value.trim() || 'Alex' }));
   $('size').addEventListener('input', (e) => save({ size: parseFloat(e.target.value) }));
   $('activity').addEventListener('input', (e) => save({ activity: parseFloat(e.target.value) }));
   $('sleepMin').addEventListener('input', (e) => save({ sleepAfterSec: Math.round(parseFloat(e.target.value) * 60) }));
