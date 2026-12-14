@@ -88,3 +88,11 @@ Try it in any browser without installing anything: serve this folder and open `d
 * **Dog behind the taskbar / floating** — Settings → *Standing height*.
 * **Closed by accident** — he lives in the tray; look under the `^` arrow near the clock.
 * **A second copy won't start** — by design; launching again just opens Settings.
+
+## Plain download link (no GitHub login)
+
+Every build of the default branch also updates a one-commit branch called `dog-download`:
+
+`https://github.com/vanshdubey18/fpv-drone/raw/dog-download/DesktopDog.zip`
+
+Unzip it and double-click `DesktopDog.exe`.

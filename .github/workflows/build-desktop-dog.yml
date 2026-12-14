@@ -50,6 +50,28 @@ jobs:
           Write-Host $json
           if (-not ((ConvertFrom-Json $json).ok)) { Write-Error 'Smoke test reported a problem'; exit 1 }
 
+      # Plain, no-login download: keep the newest build on a one-commit branch called dog-download.
+      #   https://github.com/<owner>/<repo>/raw/dog-download/DesktopDog.zip
+      - name: Update the dog-download branch
+        if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $dl = Join-Path $env:RUNNER_TEMP 'dl'
+          New-Item -ItemType Directory -Force $dl | Out-Null
+          Compress-Archive -Path 'dist\DesktopDog.exe' -DestinationPath "$dl\DesktopDog.zip" -Force
+          Set-Content "$dl\README.txt" "Desktop Dog build $env:GITHUB_SHA`nUnzip DesktopDog.zip and double-click DesktopDog.exe.`nIf Windows says 'Windows protected your PC': More info > Run anyway."
+          Push-Location $dl
+          git init -q -b dog-download
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add DesktopDog.zip README.txt
+          git commit -q -m "Desktop Dog build $env:GITHUB_SHA"
+          git remote add origin "https://x-access-token:$env:GH_TOKEN@github.com/$env:GITHUB_REPOSITORY.git"
+          git push -f origin dog-download
+          Pop-Location
+
       - uses: actions/upload-artifact@v4
         with:
           name: DesktopDog-windows
